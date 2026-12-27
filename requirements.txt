@@ -7,6 +7,10 @@ matplotlib==3.11.2
 scikit-learn==1.9.1
 Pillow==13.0.0
 
+fastapi==0.162.7
+uvicorn==0.54.0
+python-multipart==0.0.33
+
 PyJWT==2.15.1
 pwdlib[argon2]==0.4.2
 python-dotenv==1.2.4
