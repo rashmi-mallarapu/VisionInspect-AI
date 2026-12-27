@@ -56,3 +56,138 @@ git push origin your-name
 | Push/upload code to your own branch | ✅ Yes |
 | Push/upload code to someone else's branch | ❌ No |
 | Open a Pull Request | Not required |
+
+
+
+## VisionInspect-AI: Project Documentation
+
+### 5. Project Overview
+
+VisionInspect-AI is a manufacturing defect detection and automated quality inspection platform. It uses deep learning models to identify anomalies in product images.
+
+The current implementation supports the **Bottle category** of the MVTec Anomaly Detection (MVTec AD) dataset.
+
+### 6. Key Features
+
+- Secure login and logout using JWT-based authentication.
+- Image upload for automated inspection.
+- Three inspection models: PatchCore, Autoencoder, and U-Net.
+- Threshold-based anomaly detection.
+- Defect heatmap and segmentation visualization.
+- CPU-based inference.
+
+### 7. Technology Stack
+
+**Backend**
+- Python
+- FastAPI
+- PyTorch
+- NumPy
+- Pillow
+- PyJWT
+
+**Frontend**
+- React
+- Vite
+- JavaScript
+- CSS
+
+**Dataset**
+- MVTec Anomaly Detection (MVTec AD)
+- Currently supported category: Bottle
+
+### 8. Inspection Models
+
+| Model | Purpose |
+|---|---|
+| PatchCore | Feature-based anomaly detection |
+| Autoencoder | Reconstruction-based anomaly detection |
+| U-Net | Experimental pixel-level defect segmentation |
+
+PatchCore is the recommended model for image-level anomaly detection.
+
+U-Net is an experimental segmentation model. Its predicted defect regions should be interpreted as visual indications rather than definitive defect classifications.
+
+### 9. Project Setup
+
+Clone the repository and switch to your own branch following the contribution guidelines above.
+
+Install backend dependencies from the repository root:
+
+```powershell
+pip install -r requirements.txt
+```
+
+Install frontend dependencies:
+
+```powershell
+cd frontend
+npm install
+cd ..
+```
+
+Activate your Python virtual environment before starting the backend.
+
+### 10. Authentication Configuration
+
+Create a local `.env` file in the repository root using `.env.example` as a template.
+
+Configure these environment variables:
+
+- `VISIONINSPECT_USERNAME`
+- `VISIONINSPECT_PASSWORD_HASH`
+- `VISIONINSPECT_SECRET_KEY`
+
+Replace the example placeholders with your own username, Argon2 password hash, and a securely generated secret key.
+
+**Important:** Never commit or share your `.env` file or authentication secrets. The `.env` file is excluded through `.gitignore`.
+
+### 11. Running the Application
+
+Start the backend from the repository root:
+
+```powershell
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Open another terminal and start the frontend:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Open the application at:
+
+`http://localhost:5173/`
+
+Backend API documentation:
+
+`http://127.0.0.1:8000/docs`
+
+Sign in using the credentials configured in `.env`.
+
+### 12. Using the Inspection Platform
+
+1. Sign in to the application.
+2. Upload a product image.
+3. Select an inspection model.
+4. Run the inspection.
+5. Review the prediction, anomaly score, and visualization.
+6. Log out when finished.
+
+### 13. Dataset and Model Scope
+
+The current trained model checkpoints support the Bottle category.
+
+The original MVTec AD dataset is maintained separately and is not included in this repository. Configure the dataset location according to the project's data configuration instructions.
+
+Model evaluation results are documented in the project's evaluation and results directories.
+
+### 14. Important Notes
+
+- The application currently supports CPU inference.
+- Model checkpoints must remain in their expected locations under `models/`.
+- U-Net segmentation is experimental.
+- The current implementation should not be described as supporting all 15 MVTec AD categories.
+- Authentication credentials and secret keys must remain private.

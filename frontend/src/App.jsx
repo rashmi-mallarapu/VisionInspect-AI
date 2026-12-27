@@ -15,6 +15,7 @@ import {
   Layers,
   LoaderCircle,
   LockKeyhole,
+  LogOut,
   ScanSearch,
   ShieldCheck,
   Sparkles,
@@ -23,7 +24,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API_URL = "http://127.0.0.1:8000/predict";
+const API_URL = "http://127.0.0.1:8000";
 
 function formatScore(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -185,6 +186,17 @@ function Heatmap({ data, fixedScale = false }) {
 }
 
 function App() {
+  const [token, setToken] = useState(
+    () => sessionStorage.getItem("visioninspect_token") || ""
+  );
+  const [username, setUsername] = useState(
+    () => sessionStorage.getItem("visioninspect_username") || ""
+  );
+  const [loginUsername, setLoginUsername] = useState("admin");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
   const [file, setFile] = useState(null);
   const [selectedModel, setSelectedModel] = useState("patchcore");
   const [preview, setPreview] = useState("");
@@ -246,6 +258,63 @@ function App() {
     }
   }
 
+  async function handleLogin(event) {
+    event.preventDefault();
+    if (loginLoading) return;
+
+    setLoginLoading(true);
+    setLoginError("");
+
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: loginUsername,
+          password: loginPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Login failed. Check your credentials.");
+      }
+
+      sessionStorage.setItem("visioninspect_token", data.access_token);
+      sessionStorage.setItem("visioninspect_username", data.username);
+
+      setToken(data.access_token);
+      setUsername(data.username);
+      setLoginPassword("");
+      setLoginError("");
+    } catch (err) {
+      setLoginError(err.message || "Unable to log in. Check the backend.");
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem("visioninspect_token");
+    sessionStorage.removeItem("visioninspect_username");
+
+    setToken("");
+    setUsername("");
+    setLoginPassword("");
+    setLoginError("");
+    setFile(null);
+    setPreview("");
+    setResult(null);
+    setHistory([]);
+    setInspectionCount(0);
+    setError("");
+
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+  }
+
   async function runInspection() {
     if (!file || loading) return;
 
@@ -258,12 +327,21 @@ function App() {
       formData.append("file", file);
 
       const response = await fetch(
-        `${API_URL}?model=${encodeURIComponent(selectedModel)}`,
+        `${API_URL}/predict?model=${encodeURIComponent(selectedModel)}`,
         {
           method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
           body: formData,
         }
       );
+
+      if (response.status === 401) {
+        handleLogout();
+        setLoginError("Your session has expired. Please log in again.");
+        return;
+      }
 
       if (!response.ok) {
         let message = `Inspection failed with status ${response.status}.`;
@@ -334,6 +412,96 @@ function App() {
       ? result?.probability_map
       : result?.heatmap;
 
+  if (!token) {
+    return (
+      <div className="login-screen">
+        <div className="login-card">
+          <div className="login-brand-icon">
+            <ScanSearch size={32} />
+          </div>
+
+          <div className="login-brand-name">
+            VisionInspect<span>AI</span>
+          </div>
+
+          <div className="login-subtitle">
+            INTELLIGENT QUALITY CONTROL
+          </div>
+
+          <div className="login-divider" />
+
+          <h1>Admin Login</h1>
+          <p className="login-description">
+            Sign in to access the VisionInspect-AI inspection dashboard.
+          </p>
+
+          <form onSubmit={handleLogin}>
+            <label className="login-label" htmlFor="login-username">
+              USERNAME
+            </label>
+            <input
+              id="login-username"
+              className="login-input"
+              type="text"
+              value={loginUsername}
+              onChange={(event) => setLoginUsername(event.target.value)}
+              autoComplete="username"
+              required
+            />
+
+            <label className="login-label" htmlFor="login-password">
+              PASSWORD
+            </label>
+            <input
+              id="login-password"
+              className="login-input"
+              type="password"
+              value={loginPassword}
+              onChange={(event) => setLoginPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+
+            {loginError && (
+              <div className="login-error">
+                <AlertCircle size={17} />
+                {loginError}
+              </div>
+            )}
+
+            <button
+              className="login-button"
+              type="submit"
+              disabled={loginLoading}
+            >
+              {loginLoading ? (
+                <>
+                  <LoaderCircle size={18} className="spin" />
+                  Signing in...
+                </>
+              ) : (
+                <>
+                  <LockKeyhole size={17} />
+                  Sign In
+                  <ArrowRight size={16} />
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className="login-security">
+            <ShieldCheck size={15} />
+            Secure administrator access
+          </div>
+        </div>
+
+        <div className="login-footer">
+          VISIONINSPECT AI · QUALITY INTELLIGENCE
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -386,6 +554,15 @@ function App() {
         </div>
 
         <div className="sidebar-bottom">
+          <button
+            className="logout-button"
+            type="button"
+            onClick={handleLogout}
+          >
+            <LogOut size={17} />
+            Logout ({username || "admin"})
+          </button>
+
           <div className="sidebar-help">
             <HelpCircle size={19} />
             Help &amp; Documentation

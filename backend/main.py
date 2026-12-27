@@ -1,13 +1,29 @@
 
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 import io
 import json
+import os
 
+import jwt
 import torch
 import torch.nn.functional as F
+from dotenv import load_dotenv
+from jwt import InvalidTokenError
 from PIL import Image, UnidentifiedImageError
-from fastapi import FastAPI, File, HTTPException, UploadFile, Query
+from pwdlib import PasswordHash
+from pydantic import BaseModel
+from fastapi import (
+    FastAPI,
+    File,
+    HTTPException,
+    UploadFile,
+    Query,
+    Depends,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer
 
 from ML.autoencoder import ConvAutoencoder
 from ML.bottle_data import build_transform, model_checkpoint_path
@@ -16,6 +32,24 @@ from ML.unet import UNet
 
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+USERNAME = os.getenv("VISIONINSPECT_USERNAME")
+PASSWORD_HASH = os.getenv("VISIONINSPECT_PASSWORD_HASH")
+SECRET_KEY = os.getenv("VISIONINSPECT_SECRET_KEY")
+
+if not USERNAME or not PASSWORD_HASH or not SECRET_KEY:
+    raise RuntimeError(
+        "Authentication configuration missing. "
+        "Check the .env file in the mentor repository."
+    )
+
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+password_hasher = PasswordHash.recommended()
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 AUTOENCODER_PATH = model_checkpoint_path(ROOT)
@@ -23,21 +57,70 @@ PATCHCORE_PATH = ROOT / "models" / "bottle_patchcore.pt"
 PATCHCORE_THRESHOLD_PATH = ROOT / "results" / "patchcore" / "thresholds.json"
 UNET_PATH = ROOT / "models" / "bottle_unet.pt"
 
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+def create_access_token(username: str):
+    expires = datetime.now(timezone.utc) + timedelta(
+        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+
+    payload = {
+        "sub": username,
+        "exp": expires,
+    }
+
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def get_current_user(token: str = Depends(oauth2_scheme)):
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired authentication token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+    try:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+        )
+
+        username = payload.get("sub")
+
+        if username != USERNAME:
+            raise credentials_exception
+
+        return username
+
+    except InvalidTokenError:
+        raise credentials_exception
+
+
 app = FastAPI(
     title="VisionInspect-AI API",
-    version="2.1.0",
+    version="2.2.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
+        "http://127.0.0.1:5173",
         "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        "http://localhost:4174",
+        "http://127.0.0.1:4174",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 auto_checkpoint = torch.load(
     AUTOENCODER_PATH,
@@ -52,6 +135,7 @@ autoencoder.eval()
 AUTO_IMAGE_THRESHOLD = float(auto_checkpoint["image_threshold"])
 AUTO_PIXEL_THRESHOLD = float(auto_checkpoint["pixel_threshold"])
 
+
 if not PATCHCORE_PATH.exists():
     raise FileNotFoundError(f"PatchCore checkpoint not found: {PATCHCORE_PATH}")
 
@@ -65,7 +149,6 @@ with PATCHCORE_THRESHOLD_PATH.open("r", encoding="utf-8") as file:
 
 PATCH_IMAGE_THRESHOLD = float(patch_thresholds["image_threshold"])
 
-# Experimental 99th-percentile threshold calibrated using normal validation images.
 PATCH_PIXEL_THRESHOLD = 0.31928664237260795
 
 patchcore = PatchCore(
@@ -75,6 +158,7 @@ patchcore = PatchCore(
 
 patchcore.load_memory_bank(PATCHCORE_PATH)
 patchcore.encoder.eval()
+
 
 if not UNET_PATH.exists():
     raise FileNotFoundError(f"U-Net checkpoint not found: {UNET_PATH}")
@@ -99,6 +183,7 @@ required_unet_metadata = {
 
 for key, expected_value in required_unet_metadata.items():
     actual_value = unet_checkpoint.get(key)
+
     if actual_value != expected_value:
         raise RuntimeError(
             f"Invalid U-Net checkpoint metadata for '{key}': "
@@ -140,10 +225,43 @@ def health():
     }
 
 
+@app.post("/auth/login")
+def login(credentials: LoginRequest):
+    if credentials.username != USERNAME:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password.",
+        )
+
+    try:
+        password_valid = password_hasher.verify(
+            credentials.password,
+            PASSWORD_HASH,
+        )
+    except Exception:
+        password_valid = False
+
+    if not password_valid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password.",
+        )
+
+    access_token = create_access_token(credentials.username)
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "username": credentials.username,
+    }
+
+
 @app.post("/predict")
 async def predict(
     file: UploadFile = File(...),
     model_name: str = Query("autoencoder", alias="model"),
+    current_user: str = Depends(get_current_user),
 ):
     if model_name not in {"autoencoder", "patchcore", "unet"}:
         raise HTTPException(
