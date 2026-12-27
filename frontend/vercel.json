@@ -1,8 +1,8 @@
-{
+﻿{
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://manufacturing-defect-detection-and.onrender.com/:path*"
+      "destination": "https://visioninspect-ai-0fn7.onrender.com/:path*"
     }
   ]
 }
